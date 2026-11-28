@@ -896,6 +896,24 @@ export class DataRepository {
     }
 
     const supabase = createClient();
+
+    // Müşteri mesajlarında RLS SELECT engeline takılmadan güvenli RPC üzerinden kaydet ve döndür
+    if (cleanPayload.sender_type === 'customer') {
+      const { data, error } = await supabase.rpc('send_customer_chat_message', {
+        p_business_id: cleanPayload.business_id,
+        p_customer_phone: cleanPayload.customer_phone,
+        p_customer_name: cleanPayload.customer_name,
+        p_message: cleanPayload.message,
+        p_appointment_id: cleanPayload.appointment_id || null,
+      });
+
+      if (error || !data) {
+        throw new Error(error?.message || 'Mesaj gönderilemedi.');
+      }
+
+      return data as ChatMessage;
+    }
+
     const { data, error } = await supabase
       .from('chat_messages')
       .insert({
