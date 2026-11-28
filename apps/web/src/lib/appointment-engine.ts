@@ -56,6 +56,7 @@ export function generateAvailableSlots(params: {
   workingHours: WorkingHour[]; // İşletme çalışma saatleri
   existingAppointments: Appointment[];
   slotIntervalMinutes?: number;
+  includeBooked?: boolean; // Dolu saatleri de (available: false) döndür
 }): TimeSlot[] {
   const {
     date,
@@ -64,6 +65,7 @@ export function generateAvailableSlots(params: {
     workingHours,
     existingAppointments,
     slotIntervalMinutes = 30,
+    includeBooked = false,
   } = params;
 
   const dayOfWeek = date.getDay(); // 0: Pazar, 1: Pazartesi...
@@ -105,17 +107,20 @@ export function generateAvailableSlots(params: {
       continue;
     }
 
-    // Bu slot için uygun en az bir personel bul
-    for (const staff of staffList) {
-      // Personel bu hizmeti verebiliyor mu?
-      if (
-        staff.assigned_service_ids.length > 0 &&
-        !staff.assigned_service_ids.includes(service.id)
-      ) {
-        continue;
-      }
+    // Bu hizmeti verebilen personelleri filtrele
+    const eligibleStaff = staffList.filter(
+      (staff) =>
+        staff.assigned_service_ids.length === 0 ||
+        staff.assigned_service_ids.includes(service.id)
+    );
 
-      // Personelin mevcut randevularıyla çakışma var mı?
+    if (eligibleStaff.length === 0) {
+      continue;
+    }
+
+    // Bu slot için uygun en az bir personel bul
+    let freeStaff: Staff | null = null;
+    for (const staff of eligibleStaff) {
       const hasConflict = existingAppointments.some((appt) => {
         if (appt.staff_id !== staff.id) return false;
         if (appt.status === 'cancelled' || appt.status === 'no_show') return false;
@@ -127,16 +132,29 @@ export function generateAvailableSlots(params: {
       });
 
       if (!hasConflict) {
-        availableSlots.push({
-          time: minutesToTime(m),
-          isoStartTime: slotStart.toISOString(),
-          isoEndTime: slotEnd.toISOString(),
-          available: true,
-          staff_id: staff.id,
-          staff_name: staff.name,
-        });
-        break; // Bu saat dilimi için bir personel bulundu, bir sonraki saate geç
+        freeStaff = staff;
+        break;
       }
+    }
+
+    if (freeStaff) {
+      availableSlots.push({
+        time: minutesToTime(m),
+        isoStartTime: slotStart.toISOString(),
+        isoEndTime: slotEnd.toISOString(),
+        available: true,
+        staff_id: freeStaff.id,
+        staff_name: freeStaff.name,
+      });
+    } else if (includeBooked) {
+      availableSlots.push({
+        time: minutesToTime(m),
+        isoStartTime: slotStart.toISOString(),
+        isoEndTime: slotEnd.toISOString(),
+        available: false,
+        staff_id: eligibleStaff[0].id,
+        staff_name: eligibleStaff[0].name,
+      });
     }
   }
 

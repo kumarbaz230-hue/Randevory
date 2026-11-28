@@ -317,8 +317,34 @@ export default function BusinessPublicPage() {
       workingHours,
       existingAppointments: appointments,
       slotIntervalMinutes: business.settings.slot_interval_minutes || 30,
+      includeBooked: true,
     });
   }, [selectedService, selectedStaffId, selectedDate, business, staffList, workingHours, appointments]);
+
+  // Tarih/saat seçimi sırasında dolu saatleri canlı olarak tazele (eşzamanlı rezervasyonlarda anında "Dolu" görünür)
+  useEffect(() => {
+    if (!business || activeTab !== 'book' || (step !== 3 && step !== 4)) return;
+
+    const refreshBusy = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      const latestBusy = await repo.getBusySlots(business.id);
+      setAppointments(latestBusy);
+    };
+
+    refreshBusy();
+    const timer = setInterval(refreshBusy, 8000);
+    return () => clearInterval(timer);
+  }, [business, activeTab, step, selectedDate]);
+
+  // Seçili saat canlı yenilemede dolduysa seçimi temizle
+  useEffect(() => {
+    if (!selectedSlot) return;
+    const match = availableSlots.find((s) => s.time === selectedSlot.time);
+    if (match && !match.available) {
+      setSelectedSlot(null);
+      setErrorMessage('Az önce seçtiğiniz saat başka bir müşteri tarafından alındı. Lütfen müsait bir saat seçin.');
+    }
+  }, [availableSlots, selectedSlot]);
 
   const saveCustomerIdentity = (name: string, phone: string) => {
     if (typeof window !== 'undefined') {
@@ -1089,37 +1115,103 @@ export default function BusinessPublicPage() {
 
                   {/* Slots Grid */}
                   <div>
-                    <h3 className="text-sm font-semibold text-slate-700 mb-3 flex items-center gap-2">
-                      <Clock className="w-4 h-4 text-brand-600" />
-                      {selectedDate.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' })} Müsait Saatler
-                    </h3>
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-slate-700 flex items-center gap-2">
+                        <Clock className="w-4 h-4 text-brand-600" />
+                        {selectedDate.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' })} Saatleri
+                      </h3>
+
+                      {availableSlots.length > 0 && (
+                        <div className="flex items-center gap-3 text-[11px] font-medium text-slate-500">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="w-2.5 h-2.5 rounded-full bg-white border border-slate-300" />
+                            Müsait
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="w-2.5 h-2.5 rounded-full bg-brand-600" />
+                            Seçili
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 text-rose-600">
+                            <span className="w-2.5 h-2.5 rounded-full bg-rose-400" />
+                            Dolu
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {errorMessage && (
+                      <div className="mb-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>{errorMessage}</span>
+                      </div>
+                    )}
 
                     {availableSlots.length === 0 ? (
                       <div className="p-8 text-center bg-slate-50 rounded-xl border border-dashed border-slate-300">
                         <AlertCircle className="w-8 h-8 text-slate-400 mx-auto mb-2" />
                         <p className="text-sm font-medium text-slate-700">Bu tarihte uygun randevu saati bulunmuyor.</p>
-                        <p className="text-xs text-slate-500 mt-1">İşletme kapalı olabilir ya da tüm randevular dolmuş olabilir. Lütfen başka bir gün seçin.</p>
+                        <p className="text-xs text-slate-500 mt-1">İşletme bu gün kapalı olabilir veya mesai saati geçmiş olabilir. Lütfen başka bir gün seçin.</p>
                       </div>
                     ) : (
-                      <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2.5">
-                        {availableSlots.map((slot, idx) => {
-                          const isChosen = selectedSlot?.time === slot.time;
-                          return (
-                            <button
-                              key={idx}
-                              type="button"
-                              onClick={() => setSelectedSlot(slot)}
-                              className={`py-2.5 px-3 rounded-lg border text-sm font-semibold transition-all ${
-                                isChosen
-                                  ? 'bg-brand-600 text-white border-brand-600 shadow-md ring-2 ring-brand-500/20'
-                                  : 'bg-white text-slate-800 border-slate-200 hover:border-brand-500 hover:text-brand-600'
-                              }`}
-                            >
-                              {slot.time}
-                            </button>
-                          );
-                        })}
-                      </div>
+                      <>
+                        {availableSlots.every((s) => !s.available) && (
+                          <div className="mb-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium flex items-center gap-2">
+                            <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
+                            <span>Bu tarihteki tüm saatler dolmuştur. Dilerseniz yukarıdan başka bir gün seçebilirsiniz.</span>
+                          </div>
+                        )}
+                        <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2.5">
+                          {availableSlots.map((slot, idx) => {
+                            const isBooked = !slot.available;
+                            const isChosen = slot.available && selectedSlot?.time === slot.time;
+
+                            if (isBooked) {
+                              return (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  disabled
+                                  title="Bu saat dilimi başka bir randevu ile doludur"
+                                  className="relative flex flex-col items-center justify-center py-2 px-2 rounded-xl border border-rose-200/80 bg-rose-50/60 text-rose-400 cursor-not-allowed select-none opacity-90"
+                                >
+                                  <span className="text-sm font-semibold line-through decoration-rose-300 leading-tight">
+                                    {slot.time}
+                                  </span>
+                                  <span className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-rose-100 text-[10px] font-bold tracking-wide text-rose-600 leading-none">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                                    Dolu
+                                  </span>
+                                </button>
+                              );
+                            }
+
+                            return (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={() => {
+                                  setErrorMessage('');
+                                  setSelectedSlot(slot);
+                                }}
+                                className={`flex flex-col items-center justify-center py-2 px-2 rounded-xl border transition-all ${
+                                  isChosen
+                                    ? 'bg-brand-600 text-white border-brand-600 shadow-md shadow-brand-600/20 ring-2 ring-brand-500/25'
+                                    : 'bg-white text-slate-800 border-slate-200 hover:border-brand-500 hover:bg-brand-50/40 hover:text-brand-700'
+                                }`}
+                              >
+                                <span className="text-sm font-bold leading-tight">{slot.time}</span>
+                                <span
+                                  className={`mt-1 text-[10px] font-semibold leading-none ${
+                                    isChosen ? 'text-brand-100' : 'text-emerald-600'
+                                  }`}
+                                >
+                                  {isChosen ? 'Seçildi' : 'Müsait'}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </>
                     )}
                   </div>
 
