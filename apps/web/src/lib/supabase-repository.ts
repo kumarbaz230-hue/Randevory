@@ -230,7 +230,16 @@ export class DataRepository {
 
     const supabase = createClient();
 
-    // 1. Tam eşleşme veya normalize edilmiş slug eşleşmesi dene
+    // 1. Önce güncel slug, eski slug geçmişi (business_slug_history), Türkçe karakter ve tire varyasyonlarını çözen RPC'yi çağır
+    const { data: resolvedList } = await supabase.rpc('resolve_business_by_slug', {
+      p_slug: decodedSlug || slug,
+    });
+
+    if (Array.isArray(resolvedList) && resolvedList.length > 0) {
+      return resolvedList[0] as Business;
+    }
+
+    // 2. Yedek: Tam eşleşme veya normalize edilmiş slug eşleşmesi dene
     const { data: exactList } = await supabase
       .from('businesses')
       .select('*')
@@ -241,17 +250,20 @@ export class DataRepository {
       return exactList[0] as Business;
     }
 
-    // 2. Türkçe karakter / büyük-küçük harf farkı olan kayıtlar için tüm aktif işletmelerden normalize kontrolü yap
+    // 3. Türkçe karakter / büyük-küçük harf farkı olan kayıtlar için tüm aktif işletmelerden normalize kontrolü yap
     const { data: allActive } = await supabase
       .from('businesses')
       .select('*')
       .eq('is_active', true);
 
     if (allActive && allActive.length > 0) {
+      const compactClean = cleanSlug.replace(/-/g, '');
       const matched = allActive.find(
         (b: any) =>
           this.normalizeSlug(b.slug || '') === cleanSlug ||
-          this.normalizeSlug(b.name || '') === cleanSlug
+          this.normalizeSlug(b.slug || '').replace(/-/g, '') === compactClean ||
+          this.normalizeSlug(b.name || '') === cleanSlug ||
+          this.normalizeSlug(b.name || '').replace(/-/g, '') === compactClean
       );
       if (matched) return matched as Business;
     }

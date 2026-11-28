@@ -76,6 +76,7 @@ export default function BusinessPublicPage() {
   const slug = params?.slug as string;
 
   const [business, setBusiness] = useState<Business | null>(null);
+  const [isLoadingBusiness, setIsLoadingBusiness] = useState(true);
   const [services, setServices] = useState<Service[]>([]);
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [workingHours, setWorkingHours] = useState<WorkingHour[]>([]);
@@ -177,25 +178,36 @@ export default function BusinessPublicPage() {
   }, []);
 
   const loadBusinessData = async () => {
-    if (!slug) return;
-    const b = await repo.getBusinessBySlug(slug);
-    if (b) {
-      setBusiness(b);
-      if (urlStyle === 'table' || b.sector === 'cafe_restaurant' || b.settings?.default_booking_style === 'table') {
-        setBookingStyle('table');
+    if (!slug) {
+      setIsLoadingBusiness(false);
+      return;
+    }
+    try {
+      const b = await repo.getBusinessBySlug(slug);
+      if (b) {
+        setBusiness(b);
+        // Eski bir linkten gelindiyse adres çubuğunu güncel işletme linkine sessizce güncelle
+        if (typeof window !== 'undefined' && b.slug && decodeURIComponent(slug) !== b.slug) {
+          window.history.replaceState(null, '', `/${b.slug}${window.location.search}`);
+        }
+        if (urlStyle === 'table' || b.sector === 'cafe_restaurant' || b.settings?.default_booking_style === 'table') {
+          setBookingStyle('table');
+        }
+        const [srvs, stf, wh, apts, revs] = await Promise.all([
+          repo.getServices(b.id),
+          repo.getStaff(b.id),
+          repo.getWorkingHours(b.id),
+          repo.getBusySlots(b.id),
+          repo.getBusinessReviews(b.id),
+        ]);
+        setServices(srvs);
+        setStaffList(stf);
+        setWorkingHours(wh);
+        setAppointments(apts);
+        setReviews(revs);
       }
-      const [srvs, stf, wh, apts, revs] = await Promise.all([
-        repo.getServices(b.id),
-        repo.getStaff(b.id),
-        repo.getWorkingHours(b.id),
-        repo.getBusySlots(b.id),
-        repo.getBusinessReviews(b.id),
-      ]);
-      setServices(srvs);
-      setStaffList(stf);
-      setWorkingHours(wh);
-      setAppointments(apts);
-      setReviews(revs);
+    } finally {
+      setIsLoadingBusiness(false);
     }
   };
 
@@ -615,6 +627,17 @@ export default function BusinessPublicPage() {
     () => chatMessages.filter((m) => m.sender_type === 'business' && !m.is_read).length,
     [chatMessages]
   );
+
+  if (isLoadingBusiness) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+        <div className="text-center p-8">
+          <div className="w-10 h-10 border-4 border-brand-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+          <p className="text-sm font-medium text-slate-600">İşletme sayfası yükleniyor...</p>
+        </div>
+      </div>
+    );
+  }
 
   if (!business) {
     return (
