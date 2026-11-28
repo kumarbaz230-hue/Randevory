@@ -336,15 +336,18 @@ export default function BusinessPublicPage() {
     return () => clearInterval(timer);
   }, [business, activeTab, step, selectedDate]);
 
-  // Seçili saat canlı yenilemede dolduysa seçimi temizle
+  // Seçili saat canlı yenilemede dolduysa seçimi temizle ve adım 3'e döndür
   useEffect(() => {
     if (!selectedSlot) return;
     const match = availableSlots.find((s) => s.time === selectedSlot.time);
     if (match && !match.available) {
       setSelectedSlot(null);
+      if (step === 4) {
+        setStep(3);
+      }
       setErrorMessage('Az önce seçtiğiniz saat başka bir müşteri tarafından alındı. Lütfen müsait bir saat seçin.');
     }
-  }, [availableSlots, selectedSlot]);
+  }, [availableSlots, selectedSlot, step]);
 
   const saveCustomerIdentity = (name: string, phone: string) => {
     if (typeof window !== 'undefined') {

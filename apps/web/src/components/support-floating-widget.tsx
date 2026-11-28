@@ -353,6 +353,9 @@ export function SupportFloatingWidget() {
       if (ticketAgent && assignedAgentRef.current?.id !== ticketAgent.id) {
         syncAssignedAgent(ticketAgent);
       }
+    } else if (typeof window !== 'undefined') {
+      localStorage.removeItem(ACTIVE_TICKET_STORAGE_KEY);
+      localStorage.removeItem(ACTIVE_TICKET_TOKEN_KEY);
     }
   }, [syncAssignedAgent]);
 
